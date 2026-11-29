@@ -7,6 +7,7 @@ const { test, before, after, beforeEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const app = require("../src/app");
 const exceptionService = require("../src/services/exception.service");
+const analysisService = require("../src/services/analysis.service");
 const supabase = require("../src/config/supabase");
 
 
@@ -390,4 +391,35 @@ test("POST /api/exceptions/:code/decision rejects non-string reasons", async () 
     assert.equal(body.success, false);
     assert.equal(body.message, "Reason must be a string");
     assert.equal(rpcCalled, false);
+});
+
+test("GET latest analysis returns the saved analysis", async () => {
+    mock.method(analysisService, "getLatestAnalysis", async () => ({
+        id: "analysis-latest",
+        exception_id: "exception-123"
+    }));
+
+    const response = await fetch(
+        `${baseUrl}/api/exceptions/EX-1001/analysis/latest`,
+        { headers: authHeaders }
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.id, "analysis-latest");
+});
+
+test("GET latest analysis returns data null when no analysis exists", async () => {
+    mock.method(analysisService, "getLatestAnalysis", async () => null);
+
+    const response = await fetch(
+        `${baseUrl}/api/exceptions/EX-1001/analysis/latest`,
+        { headers: authHeaders }
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data, null);
 });

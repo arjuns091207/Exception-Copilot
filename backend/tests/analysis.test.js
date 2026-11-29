@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 const exception = {
+    status: "pending",
     id: "00000000-0000-4000-8000-000000000001",
     exception_code: "EX-1001",
     error_code: "DUPLICATE_SERIAL"
@@ -211,6 +212,77 @@ test("trims whitespace from configured AI model name before persistence", async 
             process.env.OLLAMA_MODEL = originalModel;
         }
     }
+});
+
+test("rejects analysis for exceptions outside pending and analyzed before calling AI", async () => {
+    for (const status of ["approved", "rejected", "resolved", "processing", "sent", "validating", "failed"]) {
+        mock.restoreAll();
+
+        mock.method(exceptionService, "getExceptionByCode", async () => ({
+            ...exception,
+            status
+        }));
+
+        let diagnosisCalled = false;
+        mock.method(diagnosisService, "analyzeException", async () => {
+            diagnosisCalled = true;
+            return diagnosis;
+        });
+
+        await assert.rejects(
+            analysisService.createAnalysis("EX-1001"),
+            { status: 409 }
+        );
+
+        assert.equal(diagnosisCalled, false, `AI must not run for ${status}`);
+    }
+});
+
+test("fetches the latest analysis using deterministic descending ordering", async () => {
+    mock.method(exceptionService, "getExceptionByCode", async () => exception);
+
+    const calls = [];
+    const query = {
+        select(value) { calls.push(["select", value]); return this; },
+        eq(field, value) { calls.push(["eq", field, value]); return this; },
+        order(field, options) { calls.push(["order", field, options]); return this; },
+        limit(value) { calls.push(["limit", value]); return this; },
+        maybeSingle: async () => ({
+            data: { id: "analysis-latest", exception_id: exception.id },
+            error: null
+        })
+    };
+
+    mock.method(supabase, "from", table => {
+        assert.equal(table, "ai_analyses");
+        return query;
+    });
+
+    const result = await analysisService.getLatestAnalysis("EX-1001");
+
+    assert.equal(result.id, "analysis-latest");
+    assert.deepEqual(
+        calls.filter(call => call[0] === "order"),
+        [
+            ["order", "created_at", { ascending: false }],
+            ["order", "id", { ascending: false }]
+        ]
+    );
+    assert.deepEqual(calls.find(call => call[0] === "limit"), ["limit", 1]);
+});
+
+test("returns null when an exception has no saved analysis", async () => {
+    mock.method(exceptionService, "getExceptionByCode", async () => exception);
+
+    mock.method(supabase, "from", () => ({
+        select() { return this; },
+        eq() { return this; },
+        order() { return this; },
+        limit() { return this; },
+        maybeSingle: async () => ({ data: null, error: null })
+    }));
+
+    assert.equal(await analysisService.getLatestAnalysis("EX-1001"), null);
 });
 
 test("rejects an analysis persistence response with no confirmation data", async () => {
