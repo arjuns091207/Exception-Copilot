@@ -169,6 +169,26 @@ async function fetchExceptionByCode(exceptionCode) {
 
 
 /**
+ * Fetch the latest saved AI analysis for an exception.
+ */
+async function fetchLatestAnalysis(exceptionCode) {
+    const response = await authenticatedFetch(
+        `${API_BASE_URL}/exceptions/${encodeURIComponent(exceptionCode)}/analysis/latest`
+    );
+
+    const result = await handleApiResponse(response);
+
+    if (
+        result.data !== null &&
+        (!result.data || typeof result.data !== "object" || typeof result.data.id !== "string")
+    ) {
+        throw new Error("Invalid saved AI analysis received from the server.");
+    }
+
+    return result.data;
+}
+
+/**
  * Generate and persist an AI analysis for an exception.
  */
 async function analyzeException(exceptionCode) {

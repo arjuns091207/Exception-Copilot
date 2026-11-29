@@ -9,6 +9,10 @@ function normalizeStatus(status) {
     return String(status || "").toLowerCase();
 }
 
+function isAnalysisEligible(status) {
+    return ["pending", "analyzed"].includes(normalizeStatus(status));
+}
+
 async function loadExceptionDetails() {
     const params = new URLSearchParams(window.location.search);
     currentExceptionCode = params.get("id");
@@ -26,6 +30,17 @@ async function loadExceptionDetails() {
         currentException = await fetchExceptionByCode(currentExceptionCode);
 
         displayException(currentException);
+
+        currentAnalysis = await fetchLatestAnalysis(currentExceptionCode);
+
+        if (currentAnalysis) {
+            displayAnalysis(currentAnalysis);
+            document.getElementById("analysisContent").classList.remove("d-none");
+
+            if (canReview() && isAnalysisEligible(currentException.status)) {
+                document.getElementById("reviewerControls").classList.remove("d-none");
+            }
+        }
 
         loadingMessage.classList.add("d-none");
         detailsContent.classList.remove("d-none");
@@ -65,7 +80,7 @@ function canReview() {
 async function handleAnalyze() {
     if (
         !currentException ||
-        ["approved", "rejected"].includes(normalizeStatus(currentException.status))
+        !isAnalysisEligible(currentException.status)
     ) {
         return;
     }
@@ -108,8 +123,7 @@ async function handleAnalyze() {
 
     } finally {
         loading.classList.add("d-none");
-        button.disabled =
-            ["approved", "rejected"].includes(normalizeStatus(currentException?.status));
+        button.disabled = !isAnalysisEligible(currentException?.status);
         button.textContent = "Analyze with AI";
     }
 }
@@ -248,7 +262,7 @@ function displayException(exception) {
         getStatusClass(exception.status);
 
     document.getElementById("analyzeButton").disabled =
-        ["approved", "rejected"].includes(normalizeStatus(exception.status));
+        !isAnalysisEligible(exception.status);
 }
 
 function getSeverityClass(severity) {
