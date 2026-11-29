@@ -10,6 +10,7 @@ const router = express.Router();
 router.use(authenticate, authorize("operator", "reviewer", "admin"));
 
 router.get("/", exceptionController.getAllExceptions);
+router.get("/:code/analysis/latest", analysisController.getLatestAnalysis);
 router.post("/:code/analyze", analysisController.analyzeException);
 
 router.post(

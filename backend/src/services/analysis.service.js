@@ -36,6 +36,12 @@ async function createAnalysis(exceptionCode) {
         throw error;
     }
 
+    if (!["pending", "analyzed"].includes(String(exception.status || "").toLowerCase())) {
+        const error = new Error("Exception is not eligible for AI analysis");
+        error.status = 409;
+        throw error;
+    }
+
     // AI generates a recommendation only.
     // It does not access Supabase or execute corrections.
     const diagnosis = await diagnosisService.analyzeException(exception);
@@ -77,7 +83,39 @@ async function createAnalysis(exceptionCode) {
     return data;
 }
 
+async function getLatestAnalysis(exceptionCode) {
+    if (typeof exceptionCode !== "string" || !exceptionCode.trim()) {
+        const error = new Error("Valid exception code is required");
+        error.status = 400;
+        throw error;
+    }
+
+    const exception = await exceptionService.getExceptionByCode(exceptionCode.trim());
+
+    if (!exception) {
+        const error = new Error("Exception not found");
+        error.status = 404;
+        throw error;
+    }
+
+    const { data, error } = await supabase
+        .from("ai_analyses")
+        .select("id, exception_id, explanation, root_cause, confidence, suggested_fix, model_name, created_at")
+        .eq("exception_id", exception.id)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (error) {
+        throw error;
+    }
+
+    return data || null;
+}
+
 module.exports = {
     createAnalysis,
+    getLatestAnalysis,
     getModelName
 };
