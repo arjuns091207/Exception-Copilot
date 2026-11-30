@@ -26,3 +26,38 @@ test("approval migration rejects analyses older than the deterministic latest an
         /Analysis is stale; use the latest analysis/
     );
 });
+
+const uniqueApprovalMigration = fs.readFileSync(
+    path.resolve(
+        __dirname,
+        "../supabase/migrations/004_unique_approval_per_exception.sql"
+    ),
+    "utf8"
+);
+
+const auditIntegrityMigration = fs.readFileSync(
+    path.resolve(
+        __dirname,
+        "../../supabase/migrations/002_audit_integrity.sql"
+    ),
+    "utf8"
+);
+
+test("approval migration enforces one approval per exception", () => {
+    assert.match(
+        uniqueApprovalMigration,
+        /UNIQUE\s*\(\s*exception_id\s*\)/i
+    );
+});
+
+test("audit migration prevents updates and deletes", () => {
+    assert.match(
+        auditIntegrityMigration,
+        /BEFORE\s+UPDATE\s+OR\s+DELETE\s+ON\s+public\.audit_logs/i
+    );
+
+    assert.match(
+        auditIntegrityMigration,
+        /Audit logs are append-only/i
+    );
+});
