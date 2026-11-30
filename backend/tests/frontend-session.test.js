@@ -245,3 +245,246 @@ test("fetchExceptionByCode URL-encodes exception identifiers", async () => {
     assert.equal(exception.exception_code, "EX/1001");
     assert.match(receivedUrl, /EX%2F1001$/);
 });
+
+
+test("loginUser sends credentials and stores only the access token and user", async () => {
+    let receivedUrl;
+    let receivedOptions;
+
+    const { context, storage } = createRequestContext(async (url, options) => {
+        receivedUrl = url;
+        receivedOptions = options;
+
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                data: {
+                    session: {
+                        access_token: "login-access-token",
+                        refresh_token: "must-not-be-stored"
+                    },
+                    user: {
+                        id: "user-101",
+                        role: "operator"
+                    }
+                }
+            })
+        };
+    });
+
+    const user = await context.loginUser("operator@example.com", "test-password");
+
+    assert.equal(receivedUrl, "http://localhost:5000/api/auth/login");
+    assert.equal(receivedOptions.method, "POST");
+    assert.equal(receivedOptions.headers["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(receivedOptions.body), {
+        email: "operator@example.com",
+        password: "test-password"
+    });
+    assert.equal(user.id, "user-101");
+    assert.equal(context.getAccessToken(), "login-access-token");
+    assert.equal(context.getCurrentUser().role, "operator");
+    assert.equal(storage.has("refresh_token"), false);
+});
+
+test("loginUser does not create a session after an API authentication failure", async () => {
+    const { context, storage } = createRequestContext(async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({
+            success: false,
+            message: "Invalid credentials"
+        })
+    }));
+
+    await assert.rejects(
+        context.loginUser("operator@example.com", "wrong-password"),
+        /Invalid credentials/
+    );
+
+    assert.equal(storage.has("access_token"), false);
+    assert.equal(storage.has("current_user"), false);
+});
+
+test("loginUser converts network failures into a safe error", async () => {
+    const { context } = createRequestContext(async () => {
+        throw new Error("Internal connection details");
+    });
+
+    await assert.rejects(
+        context.loginUser("operator@example.com", "test-password"),
+        /Unable to connect to the backend\. Please try again/
+    );
+});
+
+test("fetchExceptions returns an array from the API", async () => {
+    let receivedUrl;
+
+    const { context } = createRequestContext(async url => {
+        receivedUrl = url;
+
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                data: [
+                    { id: "exception-101" },
+                    { id: "exception-102" }
+                ]
+            })
+        };
+    });
+
+    const exceptions = await context.fetchExceptions();
+
+    assert.equal(receivedUrl, "http://localhost:5000/api/exceptions");
+    assert.equal(exceptions.length, 2);
+    assert.equal(exceptions[0].id, "exception-101");
+});
+
+test("fetchExceptions rejects non-array API data", async () => {
+    const { context } = createRequestContext(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+            success: true,
+            data: { id: "exception-101" }
+        })
+    }));
+
+    await assert.rejects(
+        context.fetchExceptions(),
+        /Invalid exception data received from the server/
+    );
+});
+
+test("fetchLatestAnalysis accepts a null result when no analysis exists", async () => {
+    let receivedUrl;
+
+    const { context } = createRequestContext(async url => {
+        receivedUrl = url;
+
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                data: null
+            })
+        };
+    });
+
+    const result = await context.fetchLatestAnalysis("EX/101");
+
+    assert.equal(
+        receivedUrl,
+        "http://localhost:5000/api/exceptions/EX%2F101/analysis/latest"
+    );
+    assert.equal(result, null);
+});
+
+test("fetchLatestAnalysis rejects malformed analysis data", async () => {
+    const { context } = createRequestContext(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+            success: true,
+            data: { explanation: "Missing analysis ID" }
+        })
+    }));
+
+    await assert.rejects(
+        context.fetchLatestAnalysis("EX-101"),
+        /Invalid saved AI analysis received from the server/
+    );
+});
+
+test("analyzeException sends a POST request and returns the saved analysis", async () => {
+    let receivedUrl;
+    let receivedOptions;
+
+    const { context } = createRequestContext(async (url, options) => {
+        receivedUrl = url;
+        receivedOptions = options;
+
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                data: {
+                    id: "analysis-101",
+                    explanation: "Test explanation"
+                }
+            })
+        };
+    });
+
+    const analysis = await context.analyzeException("EX/101");
+
+    assert.equal(
+        receivedUrl,
+        "http://localhost:5000/api/exceptions/EX%2F101/analyze"
+    );
+    assert.equal(receivedOptions.method, "POST");
+    assert.equal(analysis.id, "analysis-101");
+});
+
+test("analyzeException rejects responses without an analysis ID", async () => {
+    const { context } = createRequestContext(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+            success: true,
+            data: { explanation: "Missing analysis ID" }
+        })
+    }));
+
+    await assert.rejects(
+        context.analyzeException("EX-101"),
+        /Invalid AI analysis received from the server/
+    );
+});
+
+test("submitExceptionDecision sends the exact reviewer decision payload", async () => {
+    let receivedUrl;
+    let receivedOptions;
+
+    const { context } = createRequestContext(async (url, options) => {
+        receivedUrl = url;
+        receivedOptions = options;
+
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                message: "Exception approved",
+                data: { decision: "approved" }
+            })
+        };
+    });
+
+    const result = await context.submitExceptionDecision(
+        "EX/101",
+        "analysis-101",
+        "approved",
+        "Verified correction"
+    );
+
+    assert.equal(
+        receivedUrl,
+        "http://localhost:5000/api/exceptions/EX%2F101/decision"
+    );
+    assert.equal(receivedOptions.method, "POST");
+    assert.equal(receivedOptions.headers.get("Content-Type"), "application/json");
+    assert.deepEqual(JSON.parse(receivedOptions.body), {
+        analysisId: "analysis-101",
+        decision: "approved",
+        reason: "Verified correction"
+    });
+    assert.equal(result.message, "Exception approved");
+});
