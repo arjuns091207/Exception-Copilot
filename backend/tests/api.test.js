@@ -264,6 +264,7 @@ test("POST /api/exceptions/:code/decision allows reviewers to approve", async ()
             },
             body: JSON.stringify({
                 analysisId,
+                userId: "forged-user-id",
                 decision: "approved",
                 reason: "Recommendation verified"
             })
