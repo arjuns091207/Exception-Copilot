@@ -17,7 +17,7 @@ async function analyzeException(req, res) {
 
         return res.status(error.status || 500).json({
             success: false,
-            message: error.status
+            message: error.status >= 400 && error.status < 500
                 ? error.message
                 : "Failed to generate and persist AI analysis"
         });
@@ -37,7 +37,9 @@ async function getLatestAnalysis(req, res) {
 
         return res.status(error.status || 500).json({
             success: false,
-            message: error.status ? error.message : "Failed to fetch latest AI analysis"
+            message: error.status >= 400 && error.status < 500
+                ? error.message
+                : "Failed to fetch latest AI analysis"
         });
     }
 }

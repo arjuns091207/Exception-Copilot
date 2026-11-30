@@ -252,3 +252,64 @@ test("rejects negative diagnosis confidence", () => {
         /Invalid diagnosis confidence/
     );
 });
+
+test("rejects diagnosis arrays", () => {
+    assert.throws(
+        () => validateDiagnosis([], testException),
+        /Invalid diagnosis object/
+    );
+});
+
+test("rejects null diagnosis", () => {
+    assert.throws(
+        () => validateDiagnosis(null, testException),
+        /Invalid diagnosis object/
+    );
+});
+
+test("rejects non-integer confidence values", () => {
+    for (const confidence of [1.5, "90", null, NaN]) {
+        assert.throws(
+            () => validateDiagnosis({
+                ...validDiagnosis,
+                confidence
+            }, testException),
+            /Invalid diagnosis confidence/
+        );
+    }
+});
+
+test("rejects missing root cause", () => {
+    assert.throws(
+        () => validateDiagnosis({
+            ...validDiagnosis,
+            root_cause: "   "
+        }, testException),
+        /explanation or root cause is missing/
+    );
+});
+
+test("rejects malformed provider JSON", async () => {
+    await assert.rejects(
+        analyzeException(testException, async () => ({
+            text: "{invalid-json"
+        })),
+        /returned invalid JSON/
+    );
+});
+
+test("rejects empty provider response", async () => {
+    await assert.rejects(
+        analyzeException(testException, async () => ({
+            text: "   "
+        })),
+        /returned an empty diagnosis/
+    );
+});
+
+test("rejects provider responses without text", async () => {
+    await assert.rejects(
+        analyzeException(testException, async () => ({})),
+        /returned an empty diagnosis/
+    );
+});

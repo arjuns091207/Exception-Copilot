@@ -632,3 +632,122 @@ test("GET latest analysis returns data null when no analysis exists", async () =
     assert.equal(body.success, true);
     assert.equal(body.data, null);
 });
+
+test("POST analyze returns a persisted analysis", async () => {
+    mock.method(analysisService, "createAnalysis", async code => ({
+        id: "analysis-api-001",
+        exception_code: code
+    }));
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/analyze`, {
+        method: "POST",
+        headers: authHeaders
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 201);
+    assert.equal(body.success, true);
+    assert.equal(body.data.id, "analysis-api-001");
+});
+
+test("POST analyze rejects missing authentication", async () => {
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/analyze`, {
+        method: "POST"
+    });
+
+    assert.equal(response.status, 401);
+});
+
+test("POST analyze rejects users without an authorized role", async () => {
+    mock.restoreAll();
+
+    mock.method(supabase.auth, "getUser", async () => ({
+        data: { user: { id: "guest-user" } },
+        error: null
+    }));
+
+    mock.method(supabase, "from", () => ({
+        select: () => ({
+            eq: () => ({
+                maybeSingle: async () => ({
+                    data: { id: "guest-user", role: "guest" },
+                    error: null
+                })
+            })
+        })
+    }));
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/analyze`, {
+        method: "POST",
+        headers: authHeaders
+    });
+
+    assert.equal(response.status, 403);
+});
+
+test("POST analyze returns 404 when the exception does not exist", async () => {
+    mock.method(analysisService, "createAnalysis", async () => {
+        const error = new Error("Exception not found");
+        error.status = 404;
+        throw error;
+    });
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-9999/analyze`, {
+        method: "POST",
+        headers: authHeaders
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 404);
+    assert.equal(body.message, "Exception not found");
+});
+
+test("POST analyze sanitizes unexpected provider failures", async () => {
+    mock.method(analysisService, "createAnalysis", async () => {
+        throw new Error("Provider credential or internal endpoint leaked");
+    });
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/analyze`, {
+        method: "POST",
+        headers: authHeaders
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 500);
+    assert.equal(body.message, "Failed to generate and persist AI analysis");
+    assert.equal(body.message.includes("credential"), false);
+});
+
+test("POST analyze sanitizes database errors carrying HTTP 500", async () => {
+    mock.method(analysisService, "createAnalysis", async () => {
+        const error = new Error("Database connection string leaked");
+        error.status = 500;
+        throw error;
+    });
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/analyze`, {
+        method: "POST",
+        headers: authHeaders
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 500);
+    assert.equal(body.message, "Failed to generate and persist AI analysis");
+});
+
+test("GET latest analysis sanitizes unexpected internal errors", async () => {
+    mock.method(analysisService, "getLatestAnalysis", async () => {
+        const error = new Error("Internal database details leaked");
+        error.status = 500;
+        throw error;
+    });
+
+    const response = await fetch(
+        `${baseUrl}/api/exceptions/EX-1001/analysis/latest`,
+        { headers: authHeaders }
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 500);
+    assert.equal(body.message, "Failed to fetch latest AI analysis");
+});
