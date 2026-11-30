@@ -176,6 +176,34 @@ test("GET /api/exceptions/:code rejects missing authentication", async () => {
     assert.equal(body.success, false);
 });
 
+test("POST /api/exceptions/:code/decision rejects missing authentication", async () => {
+    let rpcCalled = false;
+
+    mock.method(supabase, "rpc", async () => {
+        rpcCalled = true;
+        return { data: null, error: null };
+    });
+
+    const response = await fetch(
+        `${baseUrl}/api/exceptions/EX-1001/decision`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                analysisId: "c31eeb13-3f0d-4ebd-83f2-49918866a388",
+                decision: "approved"
+            })
+        }
+    );
+
+    const body = await response.json();
+
+    assert.equal(response.status, 401);
+    assert.equal(body.success, false);
+    assert.equal(rpcCalled, false);
+});
 test("POST /api/exceptions/:code/decision rejects operators", async () => {
     let rpcCalled = false;
 
@@ -394,6 +422,186 @@ test("POST /api/exceptions/:code/decision rejects non-string reasons", async () 
     assert.equal(rpcCalled, false);
 });
 
+test("POST decision rejects missing and malformed analysis UUIDs", async () => {
+    mock.method(supabase, "from", () => ({
+        select: () => ({
+            eq: () => ({
+                maybeSingle: async () => ({
+                    data: { id: "test-user", role: "reviewer" },
+                    error: null
+                })
+            })
+        })
+    }));
+
+    let rpcCalled = false;
+    mock.method(supabase, "rpc", async () => {
+        rpcCalled = true;
+        return { data: null, error: null };
+    });
+
+    for (const payload of [
+        { decision: "approved" },
+        { analysisId: "not-a-uuid", decision: "approved" }
+    ]) {
+        const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/decision`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const body = await response.json();
+        assert.equal(response.status, 400);
+        assert.equal(body.success, false);
+        assert.equal(body.message, "A valid analysisId UUID is required");
+    }
+
+    assert.equal(rpcCalled, false);
+});
+
+test("POST decision allows reviewers to reject", async () => {
+    const analysisId = "c31eeb13-3f0d-4ebd-83f2-49918866a388";
+
+    mock.method(supabase, "from", () => ({
+        select: () => ({
+            eq: () => ({
+                maybeSingle: async () => ({
+                    data: { id: "test-user", role: "reviewer" },
+                    error: null
+                })
+            })
+        })
+    }));
+
+    mock.method(supabase, "rpc", async (name, args) => {
+        assert.equal(name, "decide_exception_approval");
+        assert.equal(args.p_user_id, "test-user");
+        assert.equal(args.p_decision, "rejected");
+        assert.equal(args.p_reason, "Recommendation is unsafe");
+
+        return {
+            data: {
+                approval_id: "approval-rejected",
+                exception_id: "exception-123",
+                analysis_id: analysisId,
+                decision: "rejected"
+            },
+            error: null
+        };
+    });
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/decision`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+            analysisId,
+            decision: "rejected",
+            reason: "Recommendation is unsafe"
+        })
+    });
+
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.decision, "rejected");
+});
+
+test("POST decision allows admins to approve", async () => {
+    const analysisId = "c31eeb13-3f0d-4ebd-83f2-49918866a388";
+
+    mock.method(supabase, "from", () => ({
+        select: () => ({
+            eq: () => ({
+                maybeSingle: async () => ({
+                    data: { id: "test-user", role: "admin" },
+                    error: null
+                })
+            })
+        })
+    }));
+
+    mock.method(supabase, "rpc", async (name, args) => {
+        assert.equal(args.p_user_id, "test-user");
+        assert.equal(args.p_decision, "approved");
+
+        return {
+            data: {
+                approval_id: "approval-admin",
+                exception_id: "exception-123",
+                analysis_id: analysisId,
+                decision: "approved"
+            },
+            error: null
+        };
+    });
+
+    const response = await fetch(`${baseUrl}/api/exceptions/EX-1001/decision`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ analysisId, decision: "approved" })
+    });
+
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.decision, "approved");
+});
+
+test("POST decision maps stale conflicts and unexpected database failures", async () => {
+    mock.method(supabase, "from", () => ({
+        select: () => ({
+            eq: () => ({
+                maybeSingle: async () => ({
+                    data: { id: "test-user", role: "reviewer" },
+                    error: null
+                })
+            })
+        })
+    }));
+
+    let rpcCall = 0;
+    mock.method(supabase, "rpc", async () => {
+        rpcCall += 1;
+
+        if (rpcCall === 1) {
+            return {
+                data: null,
+                error: { message: "Analysis is stale; use the latest analysis" }
+            };
+        }
+
+        return {
+            data: null,
+            error: { message: "Database connection unavailable" }
+        };
+    });
+
+    const payload = {
+        analysisId: "c31eeb13-3f0d-4ebd-83f2-49918866a388",
+        decision: "approved"
+    };
+
+    const sendRequest = () => fetch(`${baseUrl}/api/exceptions/EX-1001/decision`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+
+    const conflictResponse = await sendRequest();
+    const conflictBody = await conflictResponse.json();
+
+    assert.equal(conflictResponse.status, 409);
+    assert.equal(conflictBody.success, false);
+    assert.equal(conflictBody.message, "Analysis is stale; use the latest analysis");
+
+    const failureResponse = await sendRequest();
+    const failureBody = await failureResponse.json();
+
+    assert.equal(failureResponse.status, 500);
+    assert.equal(failureBody.success, false);
+    assert.equal(failureBody.message, "Failed to record approval decision");
+    assert.equal(rpcCall, 2);
+});
 test("GET latest analysis returns the saved analysis", async () => {
     mock.method(analysisService, "getLatestAnalysis", async () => ({
         id: "analysis-latest",

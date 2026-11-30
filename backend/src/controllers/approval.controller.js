@@ -46,7 +46,7 @@ async function decideException(req, res) {
 
         return res.status(error.status || 500).json({
             success: false,
-            message: error.status
+            message: error.status === 409
                 ? error.message
                 : "Failed to record approval decision"
         });
