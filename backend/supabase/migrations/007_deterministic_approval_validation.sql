@@ -112,5 +112,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.decide_exception_approval(TEXT, UUID, UUID, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.decide_exception_approval(TEXT, UUID, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.decide_exception_approval(TEXT, UUID, UUID, TEXT, TEXT) TO service_role;

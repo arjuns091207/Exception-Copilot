@@ -61,3 +61,16 @@ test("audit migration prevents updates and deletes", () => {
         /Audit logs are append-only/i
     );
 });
+
+
+test("approval migration restricts RPC execution to service_role", () => {
+    assert.match(
+        migration,
+        /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.decide_exception_approval[\s\S]*?FROM\s+PUBLIC,\s*anon,\s*authenticated/i
+    );
+
+    assert.match(
+        migration,
+        /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.decide_exception_approval[\s\S]*?TO\s+service_role/i
+    );
+});
