@@ -1,4 +1,3 @@
-
 const supabase = require("../config/supabase");
 const exceptionService = require("./exception.service");
 const diagnosisService = require("./diagnosis.service");
@@ -57,26 +56,37 @@ async function createAnalysis(exceptionCode) {
     }
 
     // The backend persists the validated AI recommendation.
-    const { data, error } = await supabase
-        .from("ai_analyses")
-        .insert({
-            exception_id: exception.id,
-            explanation: diagnosis.explanation,
-            root_cause: diagnosis.root_cause,
-            confidence: diagnosis.confidence,
-            suggested_fix: diagnosis.suggested_fix,
-            model_name: modelName.trim()
-        })
-        .select(
-            "id, exception_id, explanation, root_cause, confidence, suggested_fix, model_name, created_at"
-        )
-        .single();
+    const { data, error } = await supabase.rpc(
+        "persist_exception_analysis",
+        {
+            p_exception_id: exception.id,
+            p_explanation: diagnosis.explanation,
+            p_root_cause: diagnosis.root_cause,
+            p_confidence: diagnosis.confidence,
+            p_suggested_fix: diagnosis.suggested_fix,
+            p_model_name: modelName.trim()
+        }
+    );
 
     if (error) {
+        if (error.code === "P0001") {
+            const conflict = new Error(
+                "Exception is no longer eligible for AI analysis"
+            );
+            conflict.status = 409;
+            throw conflict;
+        }
+
+        if (error.code === "P0002") {
+            const notFound = new Error("Exception not found");
+            notFound.status = 404;
+            throw notFound;
+        }
+
         throw error;
     }
 
-    if (!data) {
+    if (!data || !data.id || !data.exception_id) {
         throw new Error("Analysis persistence returned no confirmation data");
     }
 

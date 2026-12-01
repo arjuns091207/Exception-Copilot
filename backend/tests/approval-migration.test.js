@@ -74,3 +74,38 @@ test("approval migration restricts RPC execution to service_role", () => {
         /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.decide_exception_approval[\s\S]*?TO\s+service_role/i
     );
 });
+
+const analysisPersistenceMigration = fs.readFileSync(
+    path.resolve(
+        __dirname,
+        "../supabase/migrations/008_atomic_analysis_persistence.sql"
+    ),
+    "utf8"
+);
+
+test("analysis persistence migration locks the exception before inserting an analysis", () => {
+    assert.match(
+        analysisPersistenceMigration,
+        /FROM\s+public\.exceptions[\s\S]*?FOR\s+UPDATE/i
+    );
+
+    assert.match(
+        analysisPersistenceMigration,
+        /v_status\s+NOT\s+IN\s*\(\s*'pending'\s*,\s*'analyzed'\s*\)/i
+    );
+
+    assert.match(
+        analysisPersistenceMigration,
+        /INSERT\s+INTO\s+public\.ai_analyses/i
+    );
+
+    assert.match(
+        analysisPersistenceMigration,
+        /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.persist_exception_analysis[\s\S]*?FROM\s+PUBLIC,\s*anon,\s*authenticated/i
+    );
+
+    assert.match(
+        analysisPersistenceMigration,
+        /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.persist_exception_analysis[\s\S]*?TO\s+service_role/i
+    );
+});

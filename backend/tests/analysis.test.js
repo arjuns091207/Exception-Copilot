@@ -36,19 +36,19 @@ const diagnosis = {
 };
 
 function mockInsert(result) {
-    mock.method(supabase, "from", table => {
-        assert.equal(table, "ai_analyses");
+    mock.method(supabase, "rpc", async (functionName, params) => {
+        assert.equal(functionName, "persist_exception_analysis");
 
-        return {
-            insert(payload) {
-                mock.insertedPayload = payload;
-                return this;
-            },
-            select() {
-                return this;
-            },
-            single: async () => result
+        mock.insertedPayload = {
+            exception_id: params.p_exception_id,
+            explanation: params.p_explanation,
+            root_cause: params.p_root_cause,
+            confidence: params.p_confidence,
+            suggested_fix: params.p_suggested_fix,
+            model_name: params.p_model_name
         };
+
+        return result;
     });
 }
 
@@ -198,7 +198,7 @@ test("trims whitespace from configured AI model name before persistence", async 
         );
 
         mockInsert({
-            data: { id: "analysis-uuid-002" },
+            data: { id: "analysis-uuid-002", exception_id: exception.id },
             error: null
         });
 
@@ -238,6 +238,41 @@ test("rejects analysis for exceptions outside pending and analyzed before callin
     }
 });
 
+
+test("rejects persistence when approval wins the race against AI analysis", async () => {
+    mock.method(
+        exceptionService,
+        "getExceptionByCode",
+        async () => exception
+    );
+
+    mock.method(
+        diagnosisService,
+        "analyzeException",
+        async () => diagnosis
+    );
+
+    mock.method(supabase, "rpc", async (functionName, params) => {
+        assert.equal(functionName, "persist_exception_analysis");
+        assert.equal(params.p_exception_id, exception.id);
+
+        return {
+            data: null,
+            error: {
+                code: "P0001",
+                message: "Exception is not eligible for AI analysis"
+            }
+        };
+    });
+
+    await assert.rejects(
+        analysisService.createAnalysis("EX-1001"),
+        {
+            status: 409,
+            message: "Exception is no longer eligible for AI analysis"
+        }
+    );
+});
 test("fetches the latest analysis using deterministic descending ordering", async () => {
     mock.method(exceptionService, "getExceptionByCode", async () => exception);
 
