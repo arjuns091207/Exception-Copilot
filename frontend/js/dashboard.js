@@ -23,8 +23,15 @@ async function loadDashboard() {
 
         errorCell.colSpan = 7;
         errorCell.className = "text-center text-danger";
-        errorCell.textContent =
-            "Unable to load exceptions. Please try again.";
+        errorCell.textContent = "Unable to load exceptions. ";
+
+        const retryButton = document.createElement("button");
+        retryButton.type = "button";
+        retryButton.className = "btn btn-sm btn-outline-danger ms-2";
+        retryButton.textContent = "Retry";
+        retryButton.addEventListener("click", loadDashboard);
+
+        errorCell.appendChild(retryButton);
 
         errorRow.appendChild(errorCell);
         tableBody.appendChild(errorRow);
@@ -147,7 +154,7 @@ function renderExceptionsTable(exceptions) {
 function addTextCell(row, value) {
     const cell = document.createElement("td");
 
-    cell.textContent = value ?? "—";
+    cell.textContent = value ?? "â€”";
 
     row.appendChild(cell);
 }
