@@ -1,5 +1,10 @@
 
-document.addEventListener("DOMContentLoaded", loadDashboard);
+let dashboardExceptions = [];
+
+document.addEventListener("DOMContentLoaded", () => {
+    setupDashboardFilters();
+    loadDashboard();
+});
 
 /**
  * Loads dashboard data from the backend.
@@ -8,10 +13,11 @@ async function loadDashboard() {
     const tableBody = document.getElementById("exceptionsTableBody");
 
     try {
-        const exceptions = await fetchExceptions();
+        dashboardExceptions = await fetchExceptions();
+        const exceptions = dashboardExceptions;
 
         updateSummaryCards(exceptions);
-        renderExceptionsTable(exceptions);
+        renderFilteredExceptions();
 
     } catch (error) {
         console.error("Dashboard loading error:", error);
@@ -42,6 +48,72 @@ async function loadDashboard() {
 /**
  * Updates the four dashboard summary cards.
  */
+function setupDashboardFilters() {
+    const header = document.querySelector(".card-header");
+    if (!header) return;
+
+    const filters = document.createElement("div");
+    filters.className = "d-flex flex-wrap gap-2 mt-2";
+
+    const statusFilter = document.createElement("select");
+    statusFilter.id = "dashboardStatusFilter";
+    statusFilter.className = "form-select form-select-sm";
+    statusFilter.style.maxWidth = "180px";
+    statusFilter.setAttribute("aria-label", "Filter by status");
+
+    const statuses = [
+        ["all", "All statuses"],
+        ["pending", "Pending"],
+        ["analyzed", "Analyzed"],
+        ["approved", "Approved"],
+        ["rejected", "Rejected"],
+        ["resolved", "Resolved"],
+        ["failed", "Failed"]
+    ];
+
+    statuses.forEach(([value, label]) => {
+        statusFilter.add(new Option(label, value));
+    });
+
+    const severityFilter = document.createElement("select");
+    severityFilter.id = "dashboardSeverityFilter";
+    severityFilter.className = "form-select form-select-sm";
+    severityFilter.style.maxWidth = "180px";
+    severityFilter.setAttribute("aria-label", "Filter by severity");
+
+    const severities = [
+        ["all", "All severities"],
+        ["critical", "Critical"],
+        ["high", "High"],
+        ["medium", "Medium"],
+        ["low", "Low"]
+    ];
+
+    severities.forEach(([value, label]) => {
+        severityFilter.add(new Option(label, value));
+    });
+
+    filters.append(statusFilter, severityFilter);
+    header.appendChild(filters);
+    filters.addEventListener("change", renderFilteredExceptions);
+}
+
+function renderFilteredExceptions() {
+    const status = document.getElementById("dashboardStatusFilter")?.value || "all";
+    const severity = document.getElementById("dashboardSeverityFilter")?.value || "all";
+
+    const filtered = dashboardExceptions.filter(exception => {
+        const matchesStatus = status === "all" ||
+            String(exception.status || "").toLowerCase() === status;
+
+        const matchesSeverity = severity === "all" ||
+            String(exception.severity || "").toLowerCase() === severity;
+
+        return matchesStatus && matchesSeverity;
+    });
+
+    renderExceptionsTable(filtered);
+}
 function updateSummaryCards(exceptions) {
     const total = exceptions.length;
 
@@ -154,7 +226,7 @@ function renderExceptionsTable(exceptions) {
 function addTextCell(row, value) {
     const cell = document.createElement("td");
 
-    cell.textContent = value ?? "â€”";
+    cell.textContent = value ?? "Ã¢â‚¬â€";
 
     row.appendChild(cell);
 }
