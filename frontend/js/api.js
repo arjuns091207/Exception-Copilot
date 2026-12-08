@@ -1,4 +1,4 @@
-﻿const API_BASE_URL = "http://localhost:5000/api";
+const API_BASE_URL = typeof window !== "undefined" && window.location?.origin && !["5500", "5501"].includes(window.location.port) ? `${window.location.origin}/api` : "http://localhost:5000/api";
 
 /**
  * Store the authenticated user's session in the current browser tab.

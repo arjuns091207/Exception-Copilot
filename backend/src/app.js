@@ -1,6 +1,7 @@
 const authRoutes = require("./routes/auth.routes");
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 
 const exceptionRoutes = require("./routes/exception.routes");
 
@@ -25,5 +26,7 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/exceptions", exceptionRoutes);
 app.use("/api/auth", authRoutes);
+
+app.use(express.static(path.join(__dirname, "../../frontend")));
 
 module.exports = app;
